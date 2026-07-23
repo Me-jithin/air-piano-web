@@ -1,0 +1,2029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Air Piano — Play Music With Your Hands</title>
+  <meta name="description" content="Air Piano: Use hand gestures detected by your webcam to play a virtual piano. No keyboard needed."/>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet"/>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<style>
+/* ═══════════════════════════════════════════════
+   RESET & BASE
+══════════════════════════════════════════════ */
+*, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+
+:root {
+  --bg:         #05060f;
+  --surface:    rgba(255,255,255,.035);
+  --border:     rgba(255,255,255,.07);
+  --violet:     #7c3aed;
+  --violet-lt:  #a78bfa;
+  --violet-glow:rgba(124,58,237,.45);
+  --amber:      #d97706;
+  --amber-lt:   #fbbf24;
+  --amber-glow: rgba(217,119,6,.45);
+  --cyan:       #0891b2;
+  --cyan-lt:    #67e8f9;
+  --red:        #dc2626;
+  --red-lt:     #f87171;
+  --white:      #f1f5f9;
+  --muted:      rgba(241,245,249,.3);
+  --dim:        rgba(241,245,249,.1);
+  --font:       'Plus Jakarta Sans', sans-serif;
+  --mono:       'JetBrains Mono', monospace;
+}
+
+html, body {
+  width:100%; height:100%;
+  font-family: var(--font);
+  background: var(--bg);
+  overflow:hidden;
+  color: var(--white);
+}
+
+/* ═══════════════════════════════════════════════
+   LAYOUT
+══════════════════════════════════════════════ */
+.layout { display:flex; flex-direction:column; width:100vw; height:100vh; }
+
+/* ═══════════════════════════════════════════════
+   CAMERA ROW
+══════════════════════════════════════════════ */
+.cam-row {
+  flex:1; position:relative; overflow:hidden;
+  background:#030408; min-height:0;
+}
+#video {
+  width:100%; height:100%; object-fit:cover; display:block;
+  transform:scaleX(-1);
+}
+#overlay {
+  position:absolute; inset:0; width:100%; height:100%; pointer-events:none;
+}
+
+/* ── TOP BAR ── */
+.topbar {
+  position:absolute; top:0; left:0; right:0; height:60px;
+  background:linear-gradient(180deg,rgba(5,6,15,.92) 0%,rgba(5,6,15,.0) 100%);
+  display:flex; align-items:center; padding:0 18px; gap:12px;
+  backdrop-filter:blur(0px);
+}
+
+/* Logo */
+.logo { display:flex; align-items:center; gap:11px; flex:1; }
+.logo-mark {
+  width:38px; height:38px; flex-shrink:0;
+  background:linear-gradient(135deg,#7c3aed 0%,#a78bfa 50%,#f0abfc 100%);
+  border-radius:11px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:19px;
+  box-shadow:0 0 0 1px rgba(167,139,250,.25), 0 4px 20px rgba(124,58,237,.55);
+  position:relative; overflow:hidden;
+}
+.logo-mark::after {
+  content:''; position:absolute; inset:0;
+  background:linear-gradient(135deg,rgba(255,255,255,.25) 0%,transparent 60%);
+  border-radius:inherit;
+}
+.logo-wordmark { display:flex; flex-direction:column; gap:1px; }
+.logo-name {
+  font-size:17px; font-weight:800; letter-spacing:-.3px;
+  background:linear-gradient(90deg,#e2d9f3 0%,#a78bfa 55%,#f0abfc 100%);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+  line-height:1.1;
+}
+.logo-sub {
+  font-size:10px; font-weight:500; color:var(--muted);
+  font-family:var(--mono); letter-spacing:.02em;
+}
+
+/* Controls */
+.controls { display:flex; align-items:center; gap:8px; }
+
+/* Octave selector */
+.oct-group { display:flex; gap:2px; background:rgba(255,255,255,.04); border:1px solid var(--border); border-radius:9px; padding:3px; }
+.oct-btn {
+  padding:4px 10px; border-radius:6px; border:none;
+  background:transparent; color:var(--muted); cursor:pointer;
+  font-family:var(--mono); font-size:11px; font-weight:600;
+  transition:all .15s; white-space:nowrap;
+}
+.oct-btn:hover { color:var(--white); background:rgba(255,255,255,.06); }
+.oct-btn.on {
+  background:linear-gradient(135deg,rgba(124,58,237,.5),rgba(167,139,250,.3));
+  color:var(--violet-lt); border:none;
+  box-shadow:0 0 12px rgba(124,58,237,.35);
+}
+
+/* Status badge */
+.badge {
+  display:flex; align-items:center; gap:6px;
+  background:rgba(255,255,255,.04); border:1px solid var(--border);
+  border-radius:20px; padding:5px 13px;
+  font-size:11px; font-family:var(--mono); color:var(--muted);
+  white-space:nowrap;
+}
+.badge .dot {
+  width:6px; height:6px; border-radius:50%;
+  background:rgba(255,255,255,.15); flex-shrink:0;
+}
+.badge.live { color:#4ade80; border-color:rgba(74,222,128,.25); background:rgba(74,222,128,.06); }
+.badge.live .dot { background:#4ade80; box-shadow:0 0 6px #4ade80; animation:blink 1.2s ease-in-out infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.15} }
+
+/* Action buttons */
+.btn {
+  display:inline-flex; align-items:center; gap:6px;
+  padding:7px 16px; border-radius:9px; border:none; cursor:pointer;
+  font-family:var(--font); font-size:12px; font-weight:700;
+  letter-spacing:.01em; transition:all .15s; white-space:nowrap;
+}
+.btn-go {
+  background:linear-gradient(135deg,#7c3aed,#6d28d9);
+  color:#fff;
+  box-shadow:0 2px 14px rgba(124,58,237,.5), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.btn-go:hover { transform:translateY(-1px); box-shadow:0 4px 22px rgba(124,58,237,.7), inset 0 1px 0 rgba(255,255,255,.15); }
+.btn-go:active { transform:translateY(0); }
+.btn-stop {
+  background:linear-gradient(135deg,#dc2626,#b91c1c);
+  color:#fff;
+  box-shadow:0 2px 14px rgba(220,38,38,.4), inset 0 1px 0 rgba(255,255,255,.1);
+}
+.btn-stop:hover { transform:translateY(-1px); box-shadow:0 4px 20px rgba(220,38,38,.6); }
+
+/* ── BOTTOM HUD ── */
+.botbar {
+  position:absolute; bottom:0; left:0; right:0; height:50px;
+  background:linear-gradient(0deg,rgba(5,6,15,.9) 0%,transparent 100%);
+  display:flex; align-items:center; padding:0 16px; gap:10px;
+}
+.hud-pill {
+  display:flex; align-items:center; gap:7px;
+  background:rgba(255,255,255,.05); border:1px solid var(--border);
+  border-radius:20px; padding:4px 12px;
+  font-size:11px; font-family:var(--mono);
+}
+.hud-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+.hud-dot-1 { background:var(--violet-lt); box-shadow:0 0 6px var(--violet-glow); }
+.hud-dot-2 { background:var(--amber-lt); box-shadow:0 0 6px var(--amber-glow); }
+.hud-dot-fps { background:var(--cyan-lt); box-shadow:0 0 6px rgba(103,232,249,.5); }
+.hud-label { color:var(--muted); font-size:10px; }
+.hud-val { font-weight:700; font-size:13px; }
+.c1 { color:var(--violet-lt); }
+.c2 { color:var(--amber-lt); }
+.cfps { color:var(--cyan-lt); }
+.chips { display:flex; gap:4px; flex:1; overflow:hidden; padding-left:4px; }
+.chip {
+  padding:3px 9px; border-radius:5px; flex-shrink:0;
+  font-size:10px; font-family:var(--mono); font-weight:700;
+  animation:pop .18s cubic-bezier(.34,1.56,.64,1);
+}
+@keyframes pop { from{transform:scale(.2) translateY(6px);opacity:0} to{transform:none;opacity:1} }
+
+/* ── CAMERA PLACEHOLDER ── */
+.placeholder {
+  position:absolute; inset:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:16px;
+  background:radial-gradient(ellipse 70% 60% at 50% 50%,#0c0d1e 0%,#050610 100%);
+}
+.ph-icon {
+  width:80px; height:80px;
+  background:linear-gradient(135deg,rgba(124,58,237,.15),rgba(167,139,250,.08));
+  border:1px solid rgba(124,58,237,.2);
+  border-radius:22px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:38px;
+  animation:float 3s ease-in-out infinite;
+  box-shadow:0 0 40px rgba(124,58,237,.1);
+}
+@keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-10px)} }
+.ph-title { font-size:16px; font-weight:700; color:rgba(255,255,255,.25); }
+.ph-desc { font-size:12px; color:rgba(255,255,255,.12); text-align:center; max-width:260px; line-height:1.6; font-family:var(--mono); }
+
+/* ══════════════════════════════════════════════
+   X-LINE STRIP
+══════════════════════════════════════════════ */
+.xline-row {
+  flex-shrink:0; height:58px;
+  background:linear-gradient(180deg,#060811 0%,#03040a 100%);
+  border-top:1px solid rgba(124,58,237,.12);
+  border-bottom:1px solid rgba(220,38,38,.12);
+  position:relative; overflow:hidden;
+}
+/* Subtle grid lines */
+.xline-row::before {
+  content:''; position:absolute; inset:0;
+  background:repeating-linear-gradient(90deg,transparent 0px,transparent 47px,rgba(255,255,255,.02) 48px);
+  pointer-events:none;
+}
+.xrule {
+  position:absolute; top:50%; left:0; right:0; transform:translateY(-50%);
+  height:2px;
+  background:linear-gradient(90deg,
+    transparent 0%,
+    rgba(220,38,38,.2) 3%,
+    rgba(239,68,68,.7) 10%,
+    #f87171 30%,
+    #ff9090 50%,
+    #f87171 70%,
+    rgba(239,68,68,.7) 90%,
+    rgba(220,38,38,.2) 97%,
+    transparent 100%);
+  box-shadow:
+    0 0 4px rgba(239,68,68,.8),
+    0 0 16px rgba(239,68,68,.5),
+    0 0 36px rgba(239,68,68,.2);
+}
+#xticks { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+
+/* Finger position dots on X-line */
+.xfinger {
+  position:absolute; top:50%; transform:translate(-50%,-50%);
+  pointer-events:none; z-index:5;
+  transition:left .06s linear;
+}
+.xfinger .xdot {
+  width:20px; height:20px; border-radius:50%;
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  transition:transform .08s cubic-bezier(.34,1.56,.64,1), opacity .1s;
+}
+.xfinger .xname {
+  position:absolute; white-space:nowrap;
+  font-family:var(--mono); font-size:10px; font-weight:700;
+  transform:translateX(-50%);
+  letter-spacing:.03em;
+}
+/* Hand 1 — violet */
+.xfinger-1 .xdot {
+  background:radial-gradient(circle at 35% 35%,#fff 0%,#a78bfa 40%,transparent 100%);
+  box-shadow:0 0 0 2px rgba(167,139,250,.3), 0 0 12px rgba(124,58,237,.7), 0 0 28px rgba(124,58,237,.3);
+}
+.xfinger-1 .xname { color:#c4b5fd; bottom:calc(100% + 5px); left:50%; text-shadow:0 0 10px rgba(167,139,250,.9); }
+/* Hand 2 — amber */
+.xfinger-2 .xdot {
+  background:radial-gradient(circle at 35% 35%,#fff 0%,#fbbf24 40%,transparent 100%);
+  box-shadow:0 0 0 2px rgba(251,191,36,.3), 0 0 12px rgba(217,119,6,.7), 0 0 28px rgba(217,119,6,.3);
+}
+.xfinger-2 .xname { color:#fde68a; top:calc(100% + 5px); left:50%; text-shadow:0 0 10px rgba(251,191,36,.9); }
+/* Firing pulse */
+.xfinger.firing .xdot { transform:translate(-50%,-50%) scale(1.8) !important; }
+
+/* ══════════════════════════════════════════════
+   PIANO ROW
+══════════════════════════════════════════════ */
+.piano-row {
+  flex:1; min-height:0;
+  background:linear-gradient(180deg,#08090f 0%,#050508 100%);
+  display:flex; flex-direction:column; overflow:hidden;
+  border-top:1px solid rgba(255,255,255,.03);
+}
+.bezel {
+  flex-shrink:0; height:14px;
+  background:linear-gradient(180deg,#13142a 0%,#0a0b17 100%);
+  border-bottom:2px solid #020208;
+  box-shadow:0 2px 16px rgba(0,0,0,.8);
+}
+.kb-scroll { flex:1; overflow-x:auto; overflow-y:hidden; display:flex; align-items:stretch; }
+.kb-scroll::-webkit-scrollbar { height:0; }
+.kb-wrap { position:relative; display:inline-flex; min-width:100%; justify-content:center; height:100%; }
+.white-keys { display:flex; height:100%; position:relative; z-index:1; }
+
+/* White key */
+.wk {
+  height:100%; min-height:120px;
+  background:linear-gradient(180deg,
+    #ffffff 0%,
+    #f8f9fc 25%,
+    #eef1f7 60%,
+    #dde3ee 85%,
+    #c8d0e0 100%);
+  border-left:1px solid #9ba8bf;
+  border-right:1px solid #6b7897;
+  border-bottom:4px solid #58627a;
+  border-radius:0 0 10px 10px;
+  position:relative; cursor:pointer; flex-shrink:0;
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-end;
+  padding-bottom:9px; user-select:none;
+  box-shadow:
+    inset 0 -5px 10px rgba(0,0,0,.08),
+    inset 2px 0 0 rgba(255,255,255,.85),
+    0 6px 18px rgba(0,0,0,.6);
+  transition:background .04s, transform .06s, box-shadow .06s;
+}
+.wk::before {
+  content:''; position:absolute; top:0; left:4px; right:4px; height:28px;
+  background:linear-gradient(180deg,rgba(255,255,255,.95) 0%,transparent 100%);
+  border-radius:0 0 4px 4px; pointer-events:none;
+}
+.wk:hover {
+  background:linear-gradient(180deg,#fff 0%,#f5f7fd 25%,#eaf0f9 60%,#dce4f2 85%,#ccd5e8 100%);
+  box-shadow:inset 0 -4px 8px rgba(0,0,0,.05), inset 2px 0 0 rgba(255,255,255,.9), 0 4px 14px rgba(0,0,0,.5);
+}
+.wk.h1 {
+  background:linear-gradient(180deg,#ddd6fe,#a78bfa 30%,#7c3aed 70%,#5b21b6 100%) !important;
+  transform:translateY(5px) !important;
+  border-bottom-color:#3b0764 !important;
+  box-shadow:inset 0 4px 10px rgba(0,0,0,.3), 0 0 30px rgba(124,58,237,.7) !important;
+}
+.wk.h2 {
+  background:linear-gradient(180deg,#fef3c7,#fbbf24 30%,#d97706 70%,#92400e 100%) !important;
+  transform:translateY(5px) !important;
+  border-bottom-color:#78350f !important;
+  box-shadow:inset 0 4px 10px rgba(0,0,0,.3), 0 0 30px rgba(217,119,6,.7) !important;
+}
+.wk .lbl {
+  font-size:9px; font-weight:700; color:#6b7280;
+  font-family:var(--mono); pointer-events:none; letter-spacing:.05em;
+}
+.wk.h1 .lbl, .wk.h2 .lbl { color:rgba(255,255,255,.9); }
+
+/* Black key */
+.bk-layer { position:absolute; top:0; left:0; right:0; pointer-events:none; z-index:2; height:63%; }
+.bk {
+  height:100%;
+  background:linear-gradient(180deg,
+    #1e2035 0%,
+    #151625 20%,
+    #0e0f1c 55%,
+    #070810 100%);
+  border-radius:0 0 7px 7px;
+  border-left:1px solid #2a2c45;
+  border-right:1px solid #0a0b14;
+  border-bottom:none;
+  box-shadow:
+    inset -3px 0 4px rgba(255,255,255,.04),
+    inset 3px 0 6px rgba(0,0,0,.6),
+    0 10px 0 #000,
+    0 12px 24px rgba(0,0,0,.8);
+  position:absolute; top:0; cursor:pointer; pointer-events:all;
+  display:flex; align-items:flex-end; justify-content:center;
+  padding-bottom:8px; user-select:none;
+  transition:background .04s, transform .06s;
+}
+.bk::before {
+  content:''; position:absolute; top:0; left:5px; right:5px; height:45px;
+  background:linear-gradient(180deg,rgba(255,255,255,.09) 0%,rgba(255,255,255,.02) 60%,transparent 100%);
+  border-radius:0 0 4px 4px; pointer-events:none;
+}
+.bk:hover {
+  background:linear-gradient(180deg,#2a2d4a 0%,#1e2038 20%,#141522 55%,#0b0c16 100%);
+}
+.bk.h1 {
+  background:linear-gradient(180deg,#ede9fe,#a78bfa 30%,#7c3aed 68%,#4c1d95 100%) !important;
+  transform:translateY(4px) !important;
+  box-shadow:inset 0 3px 8px rgba(0,0,0,.35), 0 6px 0 #3b0764, 0 0 24px rgba(124,58,237,.65) !important;
+}
+.bk.h2 {
+  background:linear-gradient(180deg,#fef3c7,#fbbf24 30%,#d97706 68%,#78350f 100%) !important;
+  transform:translateY(4px) !important;
+  box-shadow:inset 0 3px 8px rgba(0,0,0,.35), 0 6px 0 #451a03, 0 0 24px rgba(217,119,6,.65) !important;
+}
+.bk .lbl {
+  font-size:8px; font-weight:700; color:#383c5c;
+  font-family:var(--mono); pointer-events:none;
+}
+.bk.h1 .lbl, .bk.h2 .lbl { color:rgba(255,255,255,.85); }
+
+/* Piano footer strip */
+.pstrip {
+  flex-shrink:0; height:28px;
+  background:linear-gradient(90deg,#030408,#07080f,#030408);
+  border-top:1px solid rgba(255,255,255,.04);
+  display:flex; align-items:center; justify-content:center; gap:20px;
+}
+.pleg { display:flex; align-items:center; gap:6px; font-size:10px; font-family:var(--mono); font-weight:600; }
+.pdot { width:8px; height:8px; border-radius:50%; }
+.pdot1 { background:var(--violet-lt); box-shadow:0 0 7px var(--violet-glow); }
+.pdot2 { background:var(--amber-lt);  box-shadow:0 0 7px var(--amber-glow); }
+.pleg span { color:var(--muted); }
+.psep { width:1px; height:14px; background:var(--border); }
+.pinstruction { font-size:9px; color:var(--dim); font-family:var(--mono); letter-spacing:.04em; }
+
+/* ══════════════════════════════════════════════
+   RIPPLE
+══════════════════════════════════════════════ */
+.ripple {
+  position:absolute; border-radius:50%; width:60px; height:60px;
+  pointer-events:none; z-index:10;
+  animation:rip .55s cubic-bezier(.25,.46,.45,.94) forwards;
+}
+.r1 { background:radial-gradient(circle,rgba(167,139,250,.5) 0%,transparent 70%); }
+.r2 { background:radial-gradient(circle,rgba(251,191,36,.5)  0%,transparent 70%); }
+@keyframes rip { from{transform:translate(-50%,-50%) scale(0);opacity:1} to{transform:translate(-50%,-50%) scale(2.8);opacity:0} }
+
+/* ══════════════════════════════════════════════
+   AUDIO GATE — CLASSIC PROFESSIONAL WELCOME
+══════════════════════════════════════════════ */
+#gate {
+  position:fixed; inset:0; z-index:20000;
+  background:#0d0e14;
+  display:flex; align-items:stretch; cursor:default; overflow:hidden;
+}
+#gate.gone { display:none; }
+
+/* Left panel — branding */
+.gate-left {
+  width:44%; flex-shrink:0;
+  background:#0a0b11;
+  border-right:1px solid rgba(255,255,255,.06);
+  display:flex; flex-direction:column;
+  justify-content:space-between;
+  padding:48px 52px;
+}
+.gate-brand { display:flex; flex-direction:column; gap:32px; }
+.gate-logo {
+  display:flex; align-items:center; gap:12px;
+}
+.gate-logo-icon {
+  width:44px; height:44px;
+  background:#1a1b28;
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:10px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:22px;
+}
+.gate-logo-name {
+  font-size:16px; font-weight:700; color:#f1f5f9;
+  letter-spacing:-.2px;
+}
+.gate-logo-version {
+  font-size:10px; color:rgba(255,255,255,.25);
+  font-family:var(--mono); letter-spacing:.06em;
+  margin-top:1px;
+}
+.gate-headline {
+  display:flex; flex-direction:column; gap:14px;
+}
+.gate-headline h1 {
+  font-size:38px; font-weight:800; color:#f1f5f9;
+  letter-spacing:-1.5px; line-height:1.1;
+}
+.gate-headline h1 span {
+  color:#7c6fcd;  /* muted violet — not screaming */
+}
+.gate-headline p {
+  font-size:13px; color:rgba(255,255,255,.35);
+  line-height:1.75; max-width:300px;
+  font-weight:400;
+}
+
+/* Piano key illustration — CSS only */
+.gate-keys {
+  display:flex; align-items:flex-start; gap:2px;
+  height:80px; overflow:hidden; user-select:none;
+  opacity:.55;
+}
+.gk-w {
+  width:22px; flex-shrink:0; height:80px;
+  background:linear-gradient(180deg,#d8dde8,#b8becf);
+  border-radius:0 0 4px 4px;
+  border:1px solid #9aa0b4; border-top:none;
+  position:relative;
+}
+.gk-b {
+  width:13px; height:50px; flex-shrink:0;
+  background:linear-gradient(180deg,#23253a,#111220);
+  border-radius:0 0 3px 3px;
+  margin-left:-7px; margin-right:-7px;
+  position:relative; z-index:1;
+  border:1px solid #090a12; border-top:none;
+}
+
+/* Footer of left panel */
+.gate-left-footer {
+  font-size:10px; color:rgba(255,255,255,.18);
+  font-family:var(--mono); letter-spacing:.04em;
+}
+
+/* Right panel — instructions + start */
+.gate-right {
+  flex:1; display:flex; flex-direction:column;
+  justify-content:center;
+  padding:52px 60px;
+  gap:36px;
+}
+.gate-section-label {
+  font-size:10px; font-weight:700; font-family:var(--mono);
+  letter-spacing:.14em; text-transform:uppercase;
+  color:rgba(255,255,255,.25);
+  display:flex; align-items:center; gap:10px;
+}
+.gate-section-label::after {
+  content:''; flex:1; height:1px; background:rgba(255,255,255,.06);
+}
+
+/* Steps */
+.gate-steps { display:flex; flex-direction:column; gap:0; }
+.gate-step {
+  display:flex; align-items:flex-start; gap:20px;
+  padding:18px 0;
+  border-bottom:1px solid rgba(255,255,255,.04);
+}
+.gate-step:first-child { border-top:1px solid rgba(255,255,255,.04); }
+.gate-step-num {
+  font-size:11px; font-weight:700; font-family:var(--mono);
+  color:rgba(255,255,255,.2); width:20px; flex-shrink:0;
+  padding-top:2px;
+}
+.gate-step-content { display:flex; flex-direction:column; gap:3px; }
+.gate-step-title {
+  font-size:13px; font-weight:600; color:#e2e8f0;
+}
+.gate-step-desc {
+  font-size:11px; color:rgba(255,255,255,.3); line-height:1.6;
+}
+
+/* CTA */
+.gate-cta-wrap { display:flex; flex-direction:column; gap:12px; }
+.gate-cta {
+  padding:14px 28px;
+  background:#3730a3;
+  border:1px solid rgba(99,102,241,.4);
+  border-radius:8px; cursor:pointer;
+  font-family:var(--font); font-size:14px; font-weight:700; color:#fff;
+  letter-spacing:-.1px;
+  transition:background .15s, border-color .15s;
+  text-align:center;
+}
+.gate-cta:hover {
+  background:#4338ca;
+  border-color:rgba(129,140,248,.5);
+}
+.gate-cta:active { background:#312e81; }
+.gate-cta-note {
+  font-size:10px; color:rgba(255,255,255,.2);
+  font-family:var(--mono); text-align:center; letter-spacing:.03em;
+}
+
+/* ══════════════════════════════════════════════
+   TOAST
+══════════════════════════════════════════════ */
+.toasts {
+  position:fixed; bottom:24px; right:20px;
+  display:flex; flex-direction:column; gap:8px;
+  z-index:9998; pointer-events:none;
+}
+.toast {
+  background:rgba(13,14,24,.95);
+  border:1px solid rgba(124,58,237,.2);
+  border-radius:11px; padding:11px 16px;
+  font-size:13px; color:#e2e8f0;
+  box-shadow:0 6px 24px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.03);
+  max-width:280px; font-family:var(--font); font-weight:500;
+  animation:tin .2s cubic-bezier(.34,1.56,.64,1), tout .2s ease 2.8s forwards;
+  backdrop-filter:blur(12px);
+}
+@keyframes tin  { from{opacity:0;transform:translateX(16px) scale(.95)} to{opacity:1;transform:none} }
+@keyframes tout { from{opacity:1} to{opacity:0} }
+
+
+.layout { display:flex; flex-direction:column; width:100vw; height:100vh; }
+
+/* ── CAMERA ROW ── */
+.cam-row { flex:1; position:relative; overflow:hidden; background:#060709; min-height:0; }
+#video   { width:100%; height:100%; object-fit:cover; display:block; transform:scaleX(-1); }
+#overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+
+/* Top bar */
+.topbar {
+  position:absolute; top:0; left:0; right:0; height:52px;
+  background:linear-gradient(180deg,rgba(0,0,0,.85) 0%,transparent 100%);
+  display:flex; align-items:center; padding:0 14px; gap:10px;
+}
+.logo { display:flex; align-items:center; gap:9px; flex:1; }
+.logo-icon {
+  width:36px; height:36px; background:linear-gradient(135deg,#6c63ff,#f472b6);
+  border-radius:10px; display:flex; align-items:center; justify-content:center;
+  font-size:18px; box-shadow:0 0 18px rgba(108,99,255,.6);
+}
+.logo-text {
+  font-size:19px; font-weight:900;
+  background:linear-gradient(135deg,#fff,#a78bfa 55%,#f472b6);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+}
+.logo-hint { font-size:11px; color:rgba(255,255,255,.3); margin-top:-2px; }
+
+.controls { display:flex; align-items:center; gap:7px; }
+.btn {
+  display:inline-flex; align-items:center; gap:5px;
+  padding:6px 14px; border-radius:8px; border:none; cursor:pointer;
+  font-family:'Outfit',sans-serif; font-size:12px; font-weight:700; transition:all .15s;
+}
+.btn-go   { background:linear-gradient(135deg,#6c63ff,#4f46e5); color:#fff; box-shadow:0 2px 12px rgba(108,99,255,.5); }
+.btn-go:hover   { transform:translateY(-1px); box-shadow:0 4px 20px rgba(108,99,255,.7); }
+.btn-stop { background:linear-gradient(135deg,#ef4444,#b91c1c); color:#fff; }
+.badge {
+  display:flex; align-items:center; gap:6px; background:rgba(0,0,0,.55);
+  backdrop-filter:blur(6px); border:1px solid rgba(255,255,255,.08);
+  border-radius:7px; padding:4px 11px;
+  font-size:11px; font-family:'JetBrains Mono',monospace; color:rgba(255,255,255,.3);
+}
+.badge .dot { width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.2); }
+.badge.live { color:#4ade80; }
+.badge.live .dot { background:#4ade80; animation:blink 1s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.1} }
+
+.oct-group { display:flex; gap:3px; }
+.oct-btn {
+  padding:5px 9px; border-radius:6px; border:1px solid rgba(255,255,255,.1);
+  background:rgba(255,255,255,.06); color:rgba(255,255,255,.35); cursor:pointer;
+  font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; transition:all .15s;
+}
+.oct-btn.on { background:rgba(108,99,255,.25); border-color:#6c63ff; color:#a78bfa; }
+
+/* Bottom HUD */
+.botbar {
+  position:absolute; bottom:0; left:0; right:0; height:46px;
+  background:linear-gradient(0deg,rgba(0,0,0,.8) 0%,transparent 100%);
+  display:flex; align-items:center; padding:0 14px; gap:14px;
+}
+.hud { display:flex; align-items:center; gap:6px; font-size:11px; color:rgba(255,255,255,.3); }
+.hud b { font-family:'JetBrains Mono',monospace; font-size:14px; font-weight:700; }
+.c1{color:#a78bfa;} .c2{color:#fb923c;} .cfps{color:#38bdf8;}
+.chips { display:flex; gap:4px; flex:1; overflow:hidden; }
+.chip {
+  padding:3px 9px; border-radius:5px; flex-shrink:0;
+  font-size:11px; font-family:'JetBrains Mono',monospace; font-weight:700;
+  animation:pop .18s ease;
+}
+@keyframes pop { from{transform:scale(.3);opacity:0} to{transform:scale(1);opacity:1} }
+
+/* Placeholder */
+.placeholder {
+  position:absolute; inset:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:14px; background:#060709;
+}
+.placeholder .pi { font-size:56px; opacity:.2; animation:pulse 2.4s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:.2;transform:scale(1)} 50%{opacity:.35;transform:scale(1.06)} }
+.placeholder p { color:#252840; font-size:14px; text-align:center; max-width:280px; }
+
+/* ── X-LINE ROW ── */
+.xline-row {
+  flex-shrink:0; height:54px; background:#030407;
+  position:relative; overflow:hidden;
+}
+.xrule {
+  position:absolute; top:50%; left:0; right:0; transform:translateY(-50%);
+  height:3px;
+  background:linear-gradient(90deg,transparent,rgba(220,38,38,.3) 4%,#ef4444 15%,#ff6b6b 50%,#ef4444 85%,rgba(220,38,38,.3) 96%,transparent);
+  box-shadow:0 0 6px rgba(239,68,68,.9),0 0 20px rgba(239,68,68,.4),0 0 40px rgba(239,68,68,.15);
+}
+#xticks { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+
+/* X-line finger indicators */
+.xfinger {
+  position:absolute; top:50%; transform:translate(-50%,-50%);
+  pointer-events:none; z-index:5; transition:left .05s linear;
+}
+.xfinger .xdot {
+  width:18px; height:18px; border-radius:50%;
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  transition:transform .1s, box-shadow .1s;
+}
+.xfinger .xname {
+  position:absolute; white-space:nowrap;
+  font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700;
+  transform:translateX(-50%);
+}
+/* hand 1 = purple */
+.xfinger-1 .xdot {
+  background:radial-gradient(circle,#fff 0%,#a78bfa 45%,transparent 100%);
+  box-shadow:0 0 10px #a78bfa, 0 0 22px rgba(108,99,255,.5);
+}
+.xfinger-1 .xname { color:#c4b5fd; text-shadow:0 0 8px rgba(167,139,250,.9); bottom:calc(100% + 4px); left:50%; }
+/* hand 2 = orange */
+.xfinger-2 .xdot {
+  background:radial-gradient(circle,#fff 0%,#fb923c 45%,transparent 100%);
+  box-shadow:0 0 10px #fb923c, 0 0 22px rgba(251,146,60,.5);
+}
+.xfinger-2 .xname { color:#fdba74; text-shadow:0 0 8px rgba(251,146,60,.9); top:calc(100% + 4px); left:50%; }
+/* When actively crossing (firing) */
+.xfinger.firing .xdot { transform:translate(-50%,-50%) scale(1.6); }
+
+/* ── PIANO ROW ── */
+.piano-row {
+  flex:1; background:linear-gradient(180deg,#0d0e18,#080910);
+  display:flex; flex-direction:column; min-height:0; overflow:hidden;
+}
+.bezel { height:10px; background:linear-gradient(180deg,#181a2c,#0c0d18); flex-shrink:0; border-bottom:1px solid rgba(255,255,255,.02); }
+.kb-scroll { flex:1; overflow-x:auto; overflow-y:hidden; display:flex; align-items:stretch; }
+.kb-scroll::-webkit-scrollbar { height:0; }
+.kb-wrap { position:relative; display:inline-flex; min-width:100%; justify-content:center; height:100%; }
+.white-keys { display:flex; height:100%; position:relative; z-index:1; }
+
+/* White key */
+.wk {
+  height:100%; min-height:130px;
+  background:linear-gradient(180deg,#f9fafb 0%,#f0f3f7 28%,#e6eaf0 65%,#d8dee9 83%,#c5ccd9 100%);
+  border-left:1px solid #9ca3af; border-right:1px solid #6b7280; border-bottom:3px solid #6b7280;
+  border-radius:0 0 8px 8px; position:relative; cursor:pointer; flex-shrink:0;
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-end;
+  padding-bottom:8px; user-select:none;
+  box-shadow:inset 0 -4px 8px rgba(0,0,0,.07),inset 1px 0 0 rgba(255,255,255,.9),0 3px 8px rgba(0,0,0,.5);
+  transition:background .04s, transform .06s, box-shadow .06s;
+}
+.wk::before {
+  content:''; position:absolute; top:0; left:3px; right:3px; height:22px;
+  background:linear-gradient(180deg,rgba(255,255,255,.9) 0%,transparent 100%);
+  border-radius:0 0 3px 3px; pointer-events:none;
+}
+.wk:hover { background:linear-gradient(180deg,#fff 0%,#f4f7fc 28%,#eaeff7 65%,#dde3f0 100%); }
+.wk.h1 {
+  background:linear-gradient(180deg,#c4b5fd,#a78bfa 35%,#7c3aed 75%,#5b21b6 100%) !important;
+  transform:translateY(4px) !important;
+  box-shadow:inset 0 3px 8px rgba(0,0,0,.22),0 0 22px rgba(167,139,250,.65) !important;
+}
+.wk.h2 {
+  background:linear-gradient(180deg,#fed7aa,#fb923c 35%,#ea580c 75%,#c2410c 100%) !important;
+  transform:translateY(4px) !important;
+  box-shadow:inset 0 3px 8px rgba(0,0,0,.22),0 0 22px rgba(251,146,60,.65) !important;
+}
+.wk .lbl { font-size:10px; font-weight:700; color:#6b7280; font-family:'JetBrains Mono',monospace; pointer-events:none; }
+.wk.h1 .lbl, .wk.h2 .lbl { color:rgba(255,255,255,.85); }
+
+/* Black key */
+.bk-layer { position:absolute; top:0; left:0; right:0; pointer-events:none; z-index:2; height:62%; }
+.bk {
+  height:100%;
+  background:linear-gradient(180deg,#282a3a 0%,#1c1e2e 20%,#121320 55%,#090a12 100%);
+  border-radius:0 0 6px 6px; border:1px solid #05050a; border-top:none;
+  box-shadow:inset -2px 0 3px rgba(255,255,255,.05),inset 2px 0 4px rgba(0,0,0,.5),0 7px 0 #000,0 8px 18px rgba(0,0,0,.75);
+  position:absolute; top:0; cursor:pointer; pointer-events:all;
+  display:flex; align-items:flex-end; justify-content:center;
+  padding-bottom:7px; user-select:none;
+  transition:background .04s, transform .06s, box-shadow .06s;
+}
+.bk::before {
+  content:''; position:absolute; top:0; left:4px; right:4px; height:40px;
+  background:linear-gradient(180deg,rgba(255,255,255,.1) 0%,rgba(255,255,255,.02) 60%,transparent 100%);
+  border-radius:0 0 3px 3px; pointer-events:none;
+}
+.bk:hover { background:linear-gradient(180deg,#333552,#252740 20%,#191b2c 55%,#0e0f1a 100%); }
+/* ══════════════════════════════════════════════
+   AUDIO GATE — FLAT GAME STYLE WELCOME SCREEN
+══════════════════════════════════════════════ */
+#gate {
+  position: fixed; inset: 0; z-index: 20000;
+  background: radial-gradient(circle at center, #1e1b4b 0%, #0f0c29 100%);
+  display: flex; flex-direction: column;
+  justify-content: space-between;
+  padding: 60px 80px;
+  color: #fff; font-family: var(--font);
+  user-select: none;
+  overflow: hidden;
+}
+#gate.gone { display: none; }
+
+/* Flat background vector lines representing piano keys */
+.gate-bg-lines {
+  position: absolute; bottom: -50px; left: 0; right: 0; height: 180px;
+  display: flex; gap: 4px; justify-content: center; opacity: 0.05;
+  pointer-events: none; z-index: 0;
+}
+.gate-bg-line {
+  width: 40px; height: 100%; background: #fff; border-radius: 0 0 8px 8px;
+}
+
+.gate-content-wrap {
+  position: relative; z-index: 2;
+  height: 100%; display: flex; flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+}
+
+/* Simple Bold Centered Logo */
+.gate-game-logo-container {
+  display: flex; flex-direction: column; gap: 6px;
+  align-items: center; text-align: center;
+  margin-top: 10px;
+}
+.gate-game-logo {
+  font-size: 74px; font-weight: 900;
+  text-transform: uppercase; letter-spacing: -1.5px;
+  color: #fff; line-height: 1;
+  font-family: var(--font);
+}
+.gate-game-logo-accent {
+  color: #6366f1;
+}
+.gate-game-logo-sub {
+  font-size: 12px; color: rgba(255, 255, 255, 0.4);
+  font-family: var(--mono); letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+/* Centered Grand Piano Preview Image */
+.gate-piano-preview-container {
+  align-self: center;
+  margin: 24px 0;
+  max-width: 580px; width: 100%;
+  border-radius: 16px; overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 16px 36px rgba(0,0,0,0.5);
+  background: #111218;
+}
+.gate-piano-preview-img {
+  width: 100%; height: 260px; object-fit: cover;
+  display: block;
+}
+
+/* Centered Menu Buttons */
+.gate-menu-container {
+  align-self: center;
+  display: flex; flex-direction: column;
+  gap: 14px; width: 280px;
+  margin-bottom: auto;
+}
+
+.gate-menu-btn {
+  padding: 15px 24px; border-radius: 9999px;
+  font-size: 15px; font-weight: 800; text-transform: uppercase;
+  letter-spacing: 1.5px; cursor: pointer; text-align: center;
+  transition: all 0.15s ease;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+/* Start Button: Blue, solid white border */
+.gate-btn-start {
+  background: #2563eb; border: 3px solid #fff;
+  color: #fff;
+}
+.gate-btn-start:hover {
+  transform: translateY(-2px);
+  background: #3b82f6;
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.4);
+}
+.gate-btn-start:active {
+  transform: translateY(0);
+}
+
+/* Instructions Button: Semi-transparent white */
+.gate-btn-levels {
+  background: rgba(255, 255, 255, 0.06);
+  border: 3px solid rgba(255, 255, 255, 0.8); color: #fff;
+}
+.gate-btn-levels:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.15);
+}
+.gate-btn-levels:active {
+  transform: translateY(0);
+}
+
+/* Download Button: Flat styled outline */
+.gate-btn-download {
+  background: rgba(255, 255, 255, 0.04);
+  border: 3px solid rgba(255, 255, 255, 0.4); color: rgba(255, 255, 255, 0.8);
+}
+.gate-btn-download:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: #fff;
+  color: #fff;
+}
+.gate-btn-download:active {
+  transform: translateY(0);
+}
+
+/* Bottom corner utility circles */
+.gate-footer {
+  display: flex; justify-content: flex-end; align-items: center;
+  margin-top: auto;
+  z-index: 5;
+}
+.gate-footer-controls {
+  display: flex; gap: 12px;
+}
+.gate-icon-circle {
+  width: 44px; height: 44px; background: #fff;
+  border-radius: 50%; display: flex; align-items: center;
+  justify-content: center; font-size: 18px; color: #1e1b4b;
+  cursor: pointer; transition: all 0.15s;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+  border: 2px solid #fff;
+}
+.gate-icon-circle:hover {
+  transform: scale(1.08);
+  background: #f3f4f6;
+}
+
+/* Instructions pop-up modal */
+.help-overlay {
+  position: fixed; inset: 0; z-index: 21000;
+  background: rgba(13, 14, 20, 0.85);
+  display: none; align-items: center; justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.help-overlay.active {
+  display: flex;
+}
+.help-card {
+  background: #1e1b4b; border: 2px solid rgba(99, 102, 241, 0.4);
+  border-radius: 14px; padding: 24px; max-width: 380px; width: 90%;
+  box-shadow: 0 12px 36px rgba(0,0,0,0.5);
+  display: flex; flex-direction: column; gap: 18px;
+  color: #fff;
+}
+.help-card-header {
+  display: flex; align-items: center; gap: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding-bottom: 10px;
+}
+.help-card-title {
+  font-size: 14px; font-weight: 700; color: #fff;
+}
+.help-card-steps {
+  display: flex; flex-direction: column; gap: 12px;
+}
+.help-card-step {
+  font-size: 12px; color: #cbd5e1; line-height: 1.5;
+  display: flex; gap: 8px;
+}
+.help-card-step-num {
+  font-weight: 700; color: #818cf8; font-family: var(--mono);
+}
+.help-close-btn {
+  background: #312e81; border: 1px solid rgba(99, 102, 241, 0.3);
+  color: #fff; padding: 10px 14px; border-radius: 6px; font-weight: 700;
+  cursor: pointer; text-align: center; text-transform: uppercase;
+  letter-spacing: 0.5px; transition: all 0.1s;
+}
+.help-close-btn:hover {
+  background: #3730a3;
+}
+.bk.h1 {
+  background:linear-gradient(180deg,#c4b5fd,#a78bfa 35%,#7c3aed 72%,#5b21b6 100%) !important;
+  transform:translateY(3px) !important;
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.28),0 4px 0 #3b0764,0 0 18px rgba(167,139,250,.6) !important;
+}
+.bk.h2 {
+  background:linear-gradient(180deg,#fed7aa,#fb923c 35%,#ea580c 72%,#c2410c 100%) !important;
+  transform:translateY(3px) !important;
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.28),0 4px 0 #7c2d12,0 0 18px rgba(251,146,60,.6) !important;
+}
+.bk .lbl { font-size:8px; font-weight:700; color:#3a3e58; font-family:'JetBrains Mono',monospace; pointer-events:none; }
+.bk.h1 .lbl, .bk.h2 .lbl { color:rgba(255,255,255,.8); }
+
+/* Piano strip */
+.pstrip {
+  flex-shrink:0; height:24px; background:#030407;
+  border-top:1px solid rgba(255,255,255,.02);
+  display:flex; align-items:center; justify-content:center; gap:16px;
+}
+.pleg { display:flex; align-items:center; gap:5px; font-size:10px; font-family:'JetBrains Mono',monospace; }
+.pdot { width:8px; height:8px; border-radius:50%; }
+.pdot1 { background:#a78bfa; box-shadow:0 0 6px rgba(167,139,250,.8); }
+.pdot2 { background:#fb923c; box-shadow:0 0 6px rgba(251,146,60,.8); }
+
+/* Ripple */
+.ripple {
+  position:absolute; border-radius:50%; width:50px; height:50px;
+  pointer-events:none; z-index:10; animation:rip .5s ease-out forwards;
+}
+.r1 { background:rgba(108,99,255,.35); }
+.r2 { background:rgba(251,146,60,.35); }
+@keyframes rip { from{transform:translate(-50%,-50%) scale(0);opacity:1} to{transform:translate(-50%,-50%) scale(2.6);opacity:0} }
+
+/* ══════════════════════════════════════════════
+   AUDIO GATE — FLAT GAME STYLE WELCOME SCREEN
+══════════════════════════════════════════════ */
+#gate {
+  position: fixed; inset: 0; z-index: 20000;
+  background: radial-gradient(circle at center, #1e1b4b 0%, #0f0c29 100%);
+  display: flex; flex-direction: column;
+  justify-content: space-between;
+  padding: 60px 80px;
+  color: #fff; font-family: var(--font);
+  user-select: none;
+  overflow: hidden;
+}
+#gate.gone { display: none; }
+
+/* Flat background vector lines representing piano keys */
+.gate-bg-lines {
+  position: absolute; bottom: -50px; left: 0; right: 0; height: 180px;
+  display: flex; gap: 4px; justify-content: center; opacity: 0.05;
+  pointer-events: none; z-index: 0;
+}
+.gate-bg-line {
+  width: 40px; height: 100%; background: #fff; border-radius: 0 0 8px 8px;
+}
+
+.gate-content-wrap {
+  position: relative; z-index: 2;
+  height: 100%; display: flex; flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+}
+
+/* Simple Bold Flat Logo */
+.gate-game-logo-container {
+  display: flex; flex-direction: column; gap: 4px;
+}
+.gate-game-logo {
+  font-size: 52px; font-weight: 900;
+  text-transform: uppercase; letter-spacing: -1px;
+  color: #fff; line-height: 1;
+  font-family: var(--font);
+}
+.gate-game-logo-accent {
+  color: #6366f1;
+}
+.gate-game-logo-sub {
+  font-size: 11px; color: rgba(255, 255, 255, 0.35);
+  font-family: var(--mono); letter-spacing: 2px;
+  text-transform: uppercase;
+  margin-left: 4px;
+}
+
+/* Centered Menu Buttons */
+.gate-menu-container {
+  align-self: center;
+  display: flex; flex-direction: column;
+  gap: 14px; width: 260px;
+  margin-top: auto; margin-bottom: auto;
+}
+
+.gate-menu-btn {
+  padding: 14px 20px; border-radius: 9999px;
+  font-size: 14px; font-weight: 800; text-transform: uppercase;
+  letter-spacing: 1.5px; cursor: pointer; text-align: center;
+  transition: all 0.15s ease;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+/* Start Button: Blue, solid white border */
+.gate-btn-start {
+  background: #2563eb; border: 3px solid #fff;
+  color: #fff;
+}
+.gate-btn-start:hover {
+  transform: translateY(-2px);
+  background: #3b82f6;
+  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.4);
+}
+.gate-btn-start:active {
+  transform: translateY(0);
+}
+
+/* Instructions Button: Semi-transparent white */
+.gate-btn-levels {
+  background: rgba(255, 255, 255, 0.06);
+  border: 3px solid rgba(255, 255, 255, 0.8); color: #fff;
+}
+.gate-btn-levels:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.15);
+}
+.gate-btn-levels:active {
+  transform: translateY(0);
+}
+
+/* Bottom corner utility circles */
+.gate-footer {
+  display: flex; justify-content: flex-end; align-items: center;
+  margin-top: auto;
+  z-index: 5;
+}
+.gate-footer-controls {
+  display: flex; gap: 12px;
+}
+.gate-icon-circle {
+  width: 44px; height: 44px; background: #fff;
+  border-radius: 50%; display: flex; align-items: center;
+  justify-content: center; font-size: 18px; color: #1e1b4b;
+  cursor: pointer; transition: all 0.15s;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+  border: 2px solid #fff;
+}
+.gate-icon-circle:hover {
+  transform: scale(1.08);
+  background: #f3f4f6;
+}
+
+/* Instructions pop-up modal */
+.help-overlay {
+  position: fixed; inset: 0; z-index: 21000;
+  background: rgba(13, 14, 20, 0.85);
+  display: none; align-items: center; justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.help-overlay.active {
+  display: flex;
+}
+.help-card {
+  background: #1e1b4b; border: 2px solid rgba(99, 102, 241, 0.4);
+  border-radius: 14px; padding: 24px; max-width: 380px; width: 90%;
+  box-shadow: 0 12px 36px rgba(0,0,0,0.5);
+  display: flex; flex-direction: column; gap: 18px;
+  color: #fff;
+}
+.help-card-header {
+  display: flex; align-items: center; gap: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding-bottom: 10px;
+}
+.help-card-title {
+  font-size: 14px; font-weight: 700; color: #fff;
+}
+.help-card-steps {
+  display: flex; flex-direction: column; gap: 12px;
+}
+.help-card-step {
+  font-size: 12px; color: #cbd5e1; line-height: 1.5;
+  display: flex; gap: 8px;
+}
+.help-card-step-num {
+  font-weight: 700; color: #818cf8; font-family: var(--mono);
+}
+.help-close-btn {
+  background: #312e81; border: 1px solid rgba(99, 102, 241, 0.3);
+  color: #fff; padding: 10px 14px; border-radius: 6px; font-weight: 700;
+  cursor: pointer; text-align: center; text-transform: uppercase;
+  letter-spacing: 0.5px; transition: all 0.1s;
+}
+.help-close-btn:hover {
+  background: #3730a3;
+}
+
+/* Toast */
+.toasts { position:fixed; bottom:20px; right:20px; display:flex; flex-direction:column; gap:7px; z-index:9998; pointer-events:none; }
+.toast  {
+  background:#13141f; border:1px solid #1e2038; border-radius:9px;
+  padding:10px 15px; font-size:13px; color:#e2e8f0;
+  box-shadow:0 4px 18px rgba(0,0,0,.6); max-width:260px;
+  animation:tin .25s ease, tout .25s ease 2.8s forwards;
+}
+@keyframes tin  { from{opacity:0;transform:translateX(14px)} to{opacity:1;transform:none} }
+@keyframes tout { from{opacity:1} to{opacity:0} }
+
+/* 📱 MOBILE RESPONSIVENESS */
+@media (max-width: 768px) {
+  #gate {
+    padding: 30px 20px;
+  }
+  .gate-game-logo {
+    font-size: 48px;
+  }
+  .gate-piano-preview-img {
+    height: 180px;
+  }
+  .gate-menu-container {
+    width: 100%;
+    max-width: 280px;
+  }
+  
+  /* Main Screen Topbar */
+  .topbar {
+    height: auto;
+    padding: 10px 14px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    background: rgba(5, 6, 15, 0.96);
+    backdrop-filter: blur(10px);
+  }
+  .logo {
+    justify-content: center;
+  }
+  .logo-wordmark {
+    display: none; /* Hide subtitle text to save space */
+  }
+  .controls {
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .oct-group {
+    order: 1;
+  }
+  .badge {
+    order: 2;
+  }
+  .btn-go, .btn-stop {
+    order: 3;
+    flex-grow: 1;
+    justify-content: center;
+  }
+  .btn-info {
+    order: 4;
+  }
+  
+  /* Layout columns adjust */
+  .cam-row {
+    min-height: 220px;
+  }
+  .botbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .hud-pill {
+    padding: 2px 8px;
+  }
+  .piano-row {
+    flex: 1.5; /* Give more space to keys on mobile */
+  }
+  .wk {
+    min-height: 90px;
+  }
+}
+</style>
+</head>
+<body>
+
+<!-- ══════════ AUDIO GATE SCREEN ══════════ -->
+<!-- ══════════ AUDIO GATE SCREEN ══════════ -->
+<div id="gate">
+  <!-- CSS Piano Lines background decoration -->
+  <div class="gate-bg-lines">
+    <div class="gate-bg-line"></div>
+    <div class="gate-bg-line"></div>
+    <div class="gate-bg-line"></div>
+    <div class="gate-bg-line"></div>
+    <div class="gate-bg-line"></div>
+    <div class="gate-bg-line"></div>
+    <div class="gate-bg-line"></div>
+    <div class="gate-bg-line"></div>
+  </div>
+
+  <div class="gate-content-wrap">
+    <!-- Stylized Flat Logo Title -->
+    <div class="gate-game-logo-container">
+      <div class="gate-game-logo">Air <span class="gate-game-logo-accent">Piano</span></div>
+      <div class="gate-game-logo-sub">Contactless Audio System</div>
+    </div>
+
+    <!-- Centered Piano Preview Image -->
+    <div class="gate-piano-preview-container">
+      <img src="piano_graphic.png" class="gate-piano-preview-img" alt="Grand Piano Preview" />
+    </div>
+
+    <!-- Centered Stacked Menu Buttons -->
+    <div class="gate-menu-container">
+      <div class="gate-menu-btn gate-btn-start" onclick="openGate()">
+        Start
+      </div>
+      <div class="gate-menu-btn gate-btn-levels" onclick="document.getElementById('helpOverlay').classList.add('active')">
+        Instructions
+      </div>
+      <div class="gate-menu-btn gate-btn-download" onclick="downloadGame()">
+        Download Game
+      </div>
+    </div>
+
+    <!-- Bottom Footer with circle icons -->
+    <div class="gate-footer">
+      <div class="gate-footer-controls">
+        <div class="gate-icon-circle" title="Settings">⚙️</div>
+        <div class="gate-icon-circle" title="Help Guide" onclick="document.getElementById('helpOverlay').classList.add('active')">❔</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Simple Minimalist Help Overlay Popup -->
+<!-- Kid-Friendly Help Overlay Popup -->
+<div id="helpOverlay" class="help-overlay">
+  <div class="help-card">
+    <div class="help-card-header">
+      <div style="font-size: 24px;">🪄</div>
+      <span class="help-card-title">How to Play!</span>
+    </div>
+
+    <div class="help-card-steps">
+      <div class="help-card-step">
+        <span class="help-card-step-num">🪄</span>
+        <span>Point your index finger toward the camera like a magic wand!</span>
+      </div>
+      <div class="help-card-step">
+        <span class="help-card-step-num">🎵</span>
+        <span>Dip your finger under the horizontal red line to make a sound.</span>
+      </div>
+      <div class="help-card-step">
+        <span class="help-card-step-num">↔️</span>
+        <span>Slide left or right along the keys to play different notes. Lift your finger to stop!</span>
+      </div>
+    </div>
+
+    <button class="help-close-btn" onclick="document.getElementById('helpOverlay').classList.remove('active')">Got It! 🚀</button>
+  </div>
+</div>
+
+<!-- Kid-Friendly Screen Options Explainer Modal -->
+<div id="kidsHelpOverlay" class="help-overlay">
+  <div class="help-card" style="max-width: 440px;">
+    <div class="help-card-header">
+      <div style="font-size: 24px;">🧸</div>
+      <span class="help-card-title">Kid's Piano Guide!</span>
+    </div>
+
+    <div class="help-card-steps">
+      <div class="help-card-step">
+        <span class="help-card-step-num">🐘</span>
+        <span><strong>C2:</strong> Low, deep sound like a giant elephant!</span>
+      </div>
+      <div class="help-card-step">
+        <span class="help-card-step-num">🎹</span>
+        <span><strong>C3 & C4:</strong> Normal piano sounds for playing songs.</span>
+      </div>
+      <div class="help-card-step">
+        <span class="help-card-step-num">🐦</span>
+        <span><strong>C5:</strong> High, squeaky sound like a little bird!</span>
+      </div>
+      <div class="help-card-step">
+        <span class="help-card-step-num">✨</span>
+        <span><strong>L & R indicators:</strong> Left hand is Purple 🟣, Right hand is Orange 🟠.</span>
+      </div>
+      <div class="help-card-step">
+        <span class="help-card-step-num">📷</span>
+        <span><strong>Start Camera:</strong> Click to turn on your webcam. Make sure your room is bright!</span>
+      </div>
+    </div>
+
+    <button class="help-close-btn" onclick="document.getElementById('kidsHelpOverlay').classList.remove('active')">Play Now! 🚀</button>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<div class="layout">
+
+  <!-- ══════ CAMERA ══════ -->
+  <div class="cam-row">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="overlay"></canvas>
+
+    <!-- Placeholder when camera off -->
+    <div class="placeholder" id="ph">
+      <div class="ph-icon">☝️</div>
+      <div class="ph-title">Camera Off</div>
+      <div class="ph-desc">Click &ldquo;Start Camera&rdquo; above,<br/>then point your index finger below the red line.</div>
+    </div>
+
+    <!-- Top bar -->
+    <div class="topbar">
+      <div class="logo">
+        <div class="logo-mark">🎹</div>
+        <div class="logo-wordmark">
+          <div class="logo-name">Air Piano</div>
+          <div class="logo-sub">☝ index finger · cross line → note</div>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="oct-group" id="octBtns">
+          <button class="oct-btn" onclick="setOct(2)">C2</button>
+          <button class="oct-btn on" onclick="setOct(3)">C3</button>
+          <button class="oct-btn" onclick="setOct(4)">C4</button>
+          <button class="oct-btn" onclick="setOct(5)">C5</button>
+        </div>
+        <div class="badge" id="badge"><div class="dot"></div><span id="btext">Camera off</span></div>
+        <button class="btn btn-go"  id="btnStart" onclick="startCam()">▶ Start Camera</button>
+        <button class="btn btn-stop" id="btnStop" onclick="stopCam()" style="display:none">■ Stop</button>
+        <button class="btn btn-info" onclick="openKidsHelp()" style="background:#3730a3;color:#fff;border:1px solid rgba(255,255,255,.15);">❓ Help</button>
+      </div>
+    </div>
+
+    <!-- Bottom HUD -->
+    <div class="botbar">
+      <div class="hud-pill">
+        <div class="hud-dot hud-dot-1"></div>
+        <span class="hud-label">Left hand</span>
+        <span class="hud-val c1" id="h1note">—</span>
+      </div>
+      <div class="hud-pill">
+        <div class="hud-dot hud-dot-2"></div>
+        <span class="hud-label">Right hand</span>
+        <span class="hud-val c2" id="h2note">—</span>
+      </div>
+      <div class="chips" id="chips"></div>
+    </div>
+  </div>
+
+  <!-- ══════ X-LINE STRIP ══════ -->
+  <div class="xline-row" id="xrow">
+    <canvas id="xticks"></canvas>
+    <div class="xrule"></div>
+    <div class="xfinger xfinger-1" id="xf1" style="left:25%;opacity:0">
+      <div class="xdot"></div>
+      <div class="xname" id="xn1">—</div>
+    </div>
+    <div class="xfinger xfinger-2" id="xf2" style="left:75%;opacity:0">
+      <div class="xdot"></div>
+      <div class="xname" id="xn2">—</div>
+    </div>
+  </div>
+
+  <!-- ══════ PIANO ══════ -->
+  <div class="piano-row">
+    <div class="bezel"></div>
+    <div class="kb-scroll">
+      <div class="kb-wrap" id="kbWrap">
+        <div class="white-keys" id="wkeys"></div>
+        <div class="bk-layer" id="bkeys"></div>
+      </div>
+    </div>
+    <div class="pstrip">
+      <div class="pleg"><div class="pdot pdot1"></div><span>Left hand</span></div>
+      <div class="psep"></div>
+      <div class="pleg"><div class="pdot pdot2"></div><span>Right hand</span></div>
+      <div class="psep"></div>
+      <div class="pinstruction">☝ cross the red line to play &nbsp;·&nbsp; slide to change key</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════════════
+const NOTES   = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+// Index fingertip only
+const TIP     = 8;
+// The LINE position: 0 = top of camera, 1 = bottom
+// Finger must cross from ABOVE this to BELOW to trigger
+const LINE_Y  = 0.60;
+// While below the line, changing X position by >1 key retriggers
+// Minimum ms before same key retriggers when staying in zone
+const RETRIG_MS = 300;
+// Note auto-stops after this many seconds
+const NOTE_SEC  = 0.8;
+// Octaves shown (4 octaves)
+const NUM_OCT   = 4;
+
+let baseOct  = 3;
+let synth    = null;
+let sampler  = null;
+let audioOk  = false;
+let hands    = null;
+let mpCam    = null;
+let keyMap   = {};   // noteId → DOM element
+let WKW      = 48;   // white key width px
+
+let fpsCt = 0, fpsT = performance.now();
+
+// Per-hand state
+// wasBelow: was the finger below LINE_Y last frame?
+// lastNote: last note triggered
+// lastMs:   timestamp of last trigger
+const HS = [
+  { wasBelow: false, lastNote: null, lastMs: 0 },
+  { wasBelow: false, lastNote: null, lastMs: 0 },
+];
+
+function openKidsHelp() {
+  document.getElementById('kidsHelpOverlay').classList.add('active');
+}
+
+function downloadGame() {
+  const docHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+  const blob = new Blob([docHtml], { type: "text/html" });
+  const downloadUrl = URL.createObjectURL(blob);
+  const downloadLink = document.createElement("a");
+  downloadLink.href = downloadUrl;
+  downloadLink.download = "air-piano.html";
+  downloadLink.click();
+  URL.revokeObjectURL(downloadUrl);
+  toast("💾 Downloaded! Double click the file on your device to play offline.");
+}
+
+// ═══════════════════════════════════════════════════
+//  AUDIO GATE
+// ═══════════════════════════════════════════════════
+async function openGate() {
+  document.getElementById('gate').classList.add('gone');
+  await Tone.start();
+  audioOk = true;
+
+  // Piano-like synth: sharp attack, fast decay, no sustain
+  synth = new Tone.PolySynth(Tone.Synth, {
+    maxPolyphony: 12,
+    options: {
+      oscillator: { type: 'triangle8' },
+      // Piano-like: quick attack, fast full decay, NO sustain = sound stops on its own
+      envelope: { attack: 0.004, decay: 0.35, sustain: 0.0, release: 0.6 },
+      volume: -3
+    }
+  }).toDestination();
+
+  const rev = new Tone.Reverb({ decay: 1.5, wet: 0.22 }).toDestination();
+  synth.connect(rev);
+
+  toast('🔊 Audio ready! Start the camera and point your index finger.');
+  loadSampler();
+}
+
+function loadSampler() {
+  try {
+    const s = new Tone.Sampler({
+      urls: {
+        "C3":"C3v8.mp3","F3":"F3v8.mp3","A3":"A3v8.mp3",
+        "C4":"C4v8.mp3","F4":"F4v8.mp3","A4":"A4v8.mp3",
+        "C5":"C5v8.mp3","F5":"F5v8.mp3","A5":"A5v8.mp3",
+        "C6":"C6v8.mp3",
+      },
+      baseUrl: 'https://gleitz.github.io/midi-js-soundfonts/Salamander/',
+      onload: () => { sampler = s; toast('🎹 Grand Piano samples loaded!'); }
+    }).toDestination();
+  } catch(e) {}
+}
+
+function inst() { return sampler || synth; }
+
+// ═══════════════════════════════════════════════════
+//  PLAY NOTE
+// ═══════════════════════════════════════════════════
+function playNote(noteId, vel, handIdx) {
+  if (!audioOk) return;
+  const v = Math.max(0.28, Math.min(1, vel));
+  try { inst().triggerAttackRelease(noteId, NOTE_SEC, Tone.now(), v); } catch(e) {}
+
+  // Visual key highlight — auto-clears after note duration
+  const cls = handIdx === 0 ? 'h1' : 'h2';
+  const el  = keyMap[noteId];
+  if (el) {
+    el.classList.add(cls);
+    spawnRipple(el, handIdx);
+    setTimeout(() => el.classList.remove(cls), NOTE_SEC * 1000);
+  }
+
+  // HUD
+  const noteLabel = noteId.replace(/\d+/, '');
+  if (handIdx === 0) document.getElementById('h1note').textContent = noteId;
+  else               document.getElementById('h2note').textContent = noteId;
+
+  addChip(noteId, handIdx);
+}
+
+// ═══════════════════════════════════════════════════
+//  CROSSING DETECTION (the key logic)
+// ═══════════════════════════════════════════════════
+// nx = MediaPipe raw X (0=camera-left, 1=camera-right)
+// ny = MediaPipe raw Y (0=camera-top,  1=camera-bottom)
+// handIdx = 0 or 1
+function processFinger(nx, ny, handIdx) {
+  const h   = HS[handIdx];
+  const now = Date.now();
+
+  // Map X → note (mirror: (1-nx) because video is CSS-mirrored)
+  const noteId = xToNote(1 - nx);
+
+  const below = ny > LINE_Y;
+
+  if (below) {
+    // Trigger ONLY on:
+    // 1. Downward crossing — finger just entered the zone
+    // 2. Key change — finger slid left/right to a different note
+    // NO retrigger on same key — prevents continuous looping sound
+    const justCrossed = !h.wasBelow;
+    const noteChanged = noteId !== h.lastNote;
+
+    if (justCrossed || noteChanged) {
+      // Velocity: how far below the line
+      const vel = 0.45 + ((ny - LINE_Y) / (1 - LINE_Y)) * 0.55;
+      playNote(noteId, vel, handIdx);
+      h.lastNote = noteId;
+      h.lastMs   = now;
+    }
+  } else {
+    // Above the line — reset lastNote so next entry triggers fresh
+    if (h.wasBelow) h.lastNote = null;
+  }
+
+  h.wasBelow = below;
+
+  // Update X-line indicator
+  const xPct = (1 - nx) * 100; // mirrored
+  showXFinger(handIdx, xPct, noteId, below);
+}
+
+// ═══════════════════════════════════════════════════
+//  NOTE MAPPING
+// ═══════════════════════════════════════════════════
+function allNotes() {
+  const r = [];
+  for (let o = baseOct; o < baseOct + NUM_OCT; o++)
+    NOTES.forEach(n => r.push(n + o));
+  return r;
+}
+
+function xToNote(mx) {
+  // mx is already mirrored (0=screen-left=low, 1=screen-right=high)
+  const all = allNotes();
+  const idx = Math.max(0, Math.min(all.length - 1, Math.floor(mx * all.length)));
+  return all[idx];
+}
+
+// ═══════════════════════════════════════════════════
+//  X-LINE FINGER INDICATOR
+// ═══════════════════════════════════════════════════
+const xFEls  = [document.getElementById('xf1'), document.getElementById('xf2')];
+const xNEls  = [document.getElementById('xn1'), document.getElementById('xn2')];
+let xFireT   = [null, null];
+
+function showXFinger(handIdx, pct, noteId, active) {
+  const el = xFEls[handIdx];
+  const nl = xNEls[handIdx];
+  el.style.left    = pct + '%';
+  el.style.opacity = '1';
+  nl.textContent   = noteId;
+
+  if (active) {
+    el.classList.add('firing');
+    clearTimeout(xFireT[handIdx]);
+    xFireT[handIdx] = setTimeout(() => el.classList.remove('firing'), 180);
+  }
+}
+
+function hideXFinger(handIdx) {
+  xFEls[handIdx].style.opacity = '0';
+}
+
+// ═══════════════════════════════════════════════════
+//  EMA SMOOTHING — removes jitter from raw landmarks
+//  alpha: 0 = very smooth (laggy), 1 = raw (jittery)
+//  0.45 = good balance of responsiveness + stability
+// ═══════════════════════════════════════════════════
+// Higher alpha = more responsive (closer to raw), lower = smoother (more lag)
+// 0.7 = snappy tracking while still removing jitter
+const ALPHA = 0.7;
+const smooth = [
+  { x: null, y: null },  // hand 0
+  { x: null, y: null },  // hand 1
+];
+
+function smoothX(rawX, hi) {
+  if (smooth[hi].x === null) smooth[hi].x = rawX;
+  smooth[hi].x = ALPHA * rawX + (1 - ALPHA) * smooth[hi].x;
+  return smooth[hi].x;
+}
+function smoothY(rawY, hi) {
+  if (smooth[hi].y === null) smooth[hi].y = rawY;
+  smooth[hi].y = ALPHA * rawY + (1 - ALPHA) * smooth[hi].y;
+  return smooth[hi].y;
+}
+function resetSmooth(hi) {
+  smooth[hi].x = null;
+  smooth[hi].y = null;
+}
+
+// ═══════════════════════════════════════════════════
+//  MEDIAPIPE
+// ═══════════════════════════════════════════════════
+function initMP() {
+  const vid = document.getElementById('video');
+  const can = document.getElementById('overlay');
+  const ctx = can.getContext('2d');
+
+  hands = new Hands({
+    locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+  });
+  hands.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,    // full model = accurate landmarks
+    selfieMode: false,     // RAW camera coords — we mirror ourselves with (1-x)
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.4
+  });
+
+  hands.onResults(r => {
+    can.width  = vid.videoWidth  || can.offsetWidth;
+    can.height = vid.videoHeight || can.offsetHeight;
+    ctx.clearRect(0, 0, can.width, can.height);
+
+
+
+    const lmList  = r.multiHandLandmarks  || [];
+    const hdList  = r.multiHandedness     || [];
+    const seen    = new Set();
+
+    lmList.forEach((lms, i) => {
+      // selfieMode: false → raw camera coords → (1-x) mirrors for canvas + note mapping
+      // MediaPipe labels are from CAMERA perspective (not person's):
+      //   "Left"  = appears on camera-LEFT  = person's RIGHT hand
+      //   "Right" = appears on camera-RIGHT = person's LEFT  hand
+      // We assign: person's left=0 (purple), person's right=1 (orange)
+      const label = hdList[i]?.label;
+      const hi = label === 'Right' ? 0 : 1;  // 'Right' label = person's left hand
+      seen.add(hi);
+
+      drawHand(ctx, lms, can.width, can.height, hi);
+
+      const tip   = lms[TIP];      // index fingertip
+      const wrist = lms[0];        // wrist anchor
+
+      // Use raw tip X for note mapping (with EMA smoothing)
+      // Use wrist Y as reference for crossing — more stable than absolute tip Y
+      // because it accounts for hand tilt and distance from camera
+      const rawX = tip.x;
+      const rawY = tip.y;
+
+      // Smooth both coordinates
+      const sx = smoothX(rawX, hi);
+      const sy = smoothY(rawY, hi);
+      processFinger(sx, sy, hi);
+    });
+
+    // Hide indicators for undetected hands
+    [0, 1].forEach(hi => {
+      if (!seen.has(hi)) {
+        hideXFinger(hi);
+        HS[hi].wasBelow = false;
+        HS[hi].lastNote = null;
+        resetSmooth(hi);  // clear stale position so re-entry starts fresh
+      }
+    });
+  });
+
+  mpCam = new Camera(vid, {
+    onFrame: async () => await hands.send({ image: vid }),
+    width: 1280, height: 720
+  });
+}
+
+// ═══════════════════════════════════════════════════
+//  DRAW HAND — index finger prominent, rest subtle
+// ═══════════════════════════════════════════════════
+function drawHand(ctx, lms, w, h, hi) {
+  // Mirrored X for canvas (video is CSS scaleX(-1))
+  const px = lm => [(1 - lm.x) * w, lm.y * h];
+
+  const lineCol  = hi === 0 ? 'rgba(108,99,255,.35)' : 'rgba(251,146,60,.35)';
+  const tipCol   = hi === 0 ? '#a78bfa' : '#fb923c';
+  const tipGlow  = hi === 0 ? 'rgba(167,139,250,' : 'rgba(251,146,60,';
+
+  // CONNECTIONS — draw all but dim non-index fingers
+  const ALL_CONN = [
+    [0,1],[1,2],[2,3],[3,4],        // thumb
+    [0,5],[5,6],[6,7],[7,8],        // index  ← highlight
+    [0,9],[9,10],[10,11],[11,12],   // middle
+    [0,13],[13,14],[14,15],[15,16], // ring
+    [0,17],[17,18],[18,19],[19,20], // pinky
+    [5,9],[9,13],[13,17]            // palm
+  ];
+  const IDX_CONN = new Set(['5-6','6-7','7-8','0-5']);
+
+  ALL_CONN.forEach(([a,b]) => {
+    const key = `${a}-${b}`;
+    const isIdx = IDX_CONN.has(key);
+    ctx.beginPath();
+    ctx.moveTo(...px(lms[a]));
+    ctx.lineTo(...px(lms[b]));
+    ctx.strokeStyle = isIdx
+      ? (hi === 0 ? 'rgba(167,139,250,.9)' : 'rgba(251,146,60,.9)')
+      : lineCol;
+    ctx.lineWidth = isIdx ? 3 : 1.5;
+    ctx.stroke();
+  });
+
+  // DOTS — all landmarks
+  lms.forEach((lm, i) => {
+    const [x, y] = px(lm);
+    const isTip  = i === TIP;   // index tip
+    const isIdx  = [5,6,7,8].includes(i);
+
+    if (isTip) {
+      // Big glowing dot for index tip
+      const below = lm.y > LINE_Y;
+      const r1 = below ? 28 : 18;
+      const g  = ctx.createRadialGradient(x, y, 0, x, y, r1);
+      g.addColorStop(0, tipGlow + (below ? '0.95)' : '0.7)'));
+      g.addColorStop(1, tipGlow + '0)');
+      ctx.beginPath(); ctx.arc(x, y, r1, 0, Math.PI*2);
+      ctx.fillStyle = g; ctx.fill();
+
+      // Core
+      ctx.beginPath(); ctx.arc(x, y, below ? 10 : 7, 0, Math.PI*2);
+      ctx.fillStyle = tipCol; ctx.fill();
+      // White center
+      ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI*2);
+      ctx.fillStyle = '#fff'; ctx.fill();
+
+    } else if (isIdx) {
+      ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI*2);
+      ctx.fillStyle = hi === 0 ? 'rgba(167,139,250,.8)' : 'rgba(251,146,60,.8)'; ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fill();
+    }
+  });
+
+  // Draw the LINE on the camera view
+  const lineY = LINE_Y * h;
+
+  // Shaded play-zone
+  ctx.fillStyle = 'rgba(239,68,68,.07)';
+  ctx.fillRect(0, lineY, w, h - lineY);
+
+  // Dashed line
+  ctx.beginPath(); ctx.moveTo(0, lineY); ctx.lineTo(w, lineY);
+  ctx.strokeStyle = 'rgba(239,68,68,.8)';
+  ctx.lineWidth   = 2.5;
+  ctx.setLineDash([12, 7]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Center label
+  ctx.fillStyle   = 'rgba(255,90,90,.9)';
+  ctx.font        = "700 13px 'JetBrains Mono',monospace";
+  ctx.textAlign   = 'center';
+  ctx.fillText('☝ Lower index finger below this line to play', w / 2, lineY - 9);
+}
+
+// ═══════════════════════════════════════════════════
+//  BUILD KEYBOARD — 4 octaves
+// ═══════════════════════════════════════════════════
+function buildKb() {
+  const wEl = document.getElementById('wkeys');
+  const bEl = document.getElementById('bkeys');
+  wEl.innerHTML = ''; bEl.innerHTML = '';
+  keyMap = {};
+
+  const totalW  = NUM_OCT * 7;
+  WKW = Math.max(30, Math.floor(window.innerWidth / totalW));
+
+  let wi = 0;
+  for (let o = baseOct; o < baseOct + NUM_OCT; o++) {
+    NOTES.forEach(n => {
+      const id  = n + o;
+      const blk = n.includes('#');
+
+      if (!blk) {
+        const k = document.createElement('div');
+        k.className = 'wk'; k.id = 'k-' + id;
+        k.style.width = WKW + 'px';
+        const l = document.createElement('div'); l.className='lbl'; l.textContent=id;
+        k.appendChild(l);
+        k.addEventListener('mousedown',  () => clickNote(id, 0));
+        k.addEventListener('mouseup',    () => k.classList.remove('h1'));
+        k.addEventListener('mouseleave', () => k.classList.remove('h1'));
+        k.addEventListener('touchstart', e => { e.preventDefault(); clickNote(id, 0); }, {passive:false});
+        k.addEventListener('touchend',   e => { e.preventDefault(); k.classList.remove('h1'); }, {passive:false});
+        wEl.appendChild(k);
+        keyMap[id] = k;
+        wi++;
+      } else {
+        const bw = Math.round(WKW * 0.60);
+        const ox = (wi - 1) * WKW + WKW - Math.floor(bw/2);
+        const k  = document.createElement('div');
+        k.className = 'bk'; k.id = 'k-' + id;
+        k.style.left = ox + 'px'; k.style.width = bw + 'px';
+        const l = document.createElement('div'); l.className='lbl'; l.textContent=n;
+        k.appendChild(l);
+        k.addEventListener('mousedown',  () => clickNote(id, 0));
+        k.addEventListener('mouseup',    () => k.classList.remove('h1'));
+        k.addEventListener('mouseleave', () => k.classList.remove('h1'));
+        k.addEventListener('touchstart', e => { e.preventDefault(); clickNote(id, 0); }, {passive:false});
+        k.addEventListener('touchend',   e => { e.preventDefault(); k.classList.remove('h1'); }, {passive:false});
+        bEl.appendChild(k);
+        keyMap[id] = k;
+      }
+    });
+  }
+  drawTicks();
+}
+
+function clickNote(id, hi) {
+  playNote(id, 0.75, hi);
+}
+
+// ═══════════════════════════════════════════════════
+//  TICK MARKS ON X-LINE
+// ═══════════════════════════════════════════════════
+function drawTicks() {
+  const c   = document.getElementById('xticks');
+  const ctx = c.getContext('2d');
+  const W = c.offsetWidth, H = c.offsetHeight;
+  c.width = W; c.height = H;
+  ctx.clearRect(0,0,W,H);
+
+  const all = allNotes();
+  const midY = H / 2;
+  all.forEach((n, i) => {
+    const x  = ((i + 0.5) / all.length) * W;
+    const isB = n.includes('#');
+    ctx.beginPath();
+    ctx.moveTo(x, midY - (isB ? 7 : 11)); ctx.lineTo(x, midY + (isB ? 7 : 11));
+    ctx.strokeStyle = isB ? 'rgba(255,255,255,.05)' : 'rgba(255,255,255,.09)';
+    ctx.lineWidth = 1; ctx.stroke();
+
+    if (!isB) {
+      ctx.fillStyle = 'rgba(255,255,255,.16)';
+      ctx.font = "700 9px 'JetBrains Mono',monospace";
+      ctx.textAlign = 'center';
+      ctx.fillText(n, x, midY + 20);
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════
+//  CAMERA
+// ═══════════════════════════════════════════════════
+async function startCam() {
+  if (!audioOk) { toast('⚠️ Tap the screen first to enable audio!'); return; }
+  if (!hands) initMP();
+  try {
+    await mpCam.start();
+    document.getElementById('ph').style.display = 'none';
+    document.getElementById('btnStart').style.display = 'none';
+    document.getElementById('btnStop').style.display  = '';
+    const b = document.getElementById('badge');
+    b.classList.add('live');
+    document.getElementById('btext').textContent = 'Live';
+    toast('☝ Camera on! Point & lower your index finger below the red line to play!');
+  } catch(e) {
+    toast('❌ Camera access denied — allow it in your browser settings.');
+  }
+}
+
+function stopCam() {
+  mpCam?.stop();
+  document.getElementById('ph').style.display = '';
+  document.getElementById('btnStart').style.display = '';
+  document.getElementById('btnStop').style.display  = 'none';
+  document.getElementById('badge').classList.remove('live');
+  document.getElementById('btext').textContent = 'Off';
+  [0,1].forEach(hi => { hideXFinger(hi); HS[hi].wasBelow=false; HS[hi].lastNote=null; });
+}
+
+// ═══════════════════════════════════════════════════
+//  OCTAVE
+// ═══════════════════════════════════════════════════
+function setOct(o) {
+  baseOct = o;
+  document.querySelectorAll('.oct-btn').forEach((b,i) => b.classList.toggle('on',[2,3,4,5][i]===o));
+  buildKb();
+  toast('🎵 Octave → C' + o);
+}
+
+// ═══════════════════════════════════════════════════
+//  NOTE CHIPS
+// ═══════════════════════════════════════════════════
+const chipRecent = new Map();
+function addChip(id, hi) {
+  const now = Date.now();
+  if (chipRecent.get(id) && now - chipRecent.get(id) < 250) return;
+  chipRecent.set(id, now);
+
+  const f   = document.getElementById('chips');
+  const c   = document.createElement('div');
+  c.className = 'chip';
+  c.textContent = id;
+  const col = hi === 0
+    ? {bg:'rgba(108,99,255,.18)',b:'rgba(108,99,255,.5)',c:'#a78bfa'}
+    : {bg:'rgba(251,146,60,.18)',b:'rgba(251,146,60,.5)',c:'#fb923c'};
+  Object.assign(c.style, {background:col.bg, border:`1px solid ${col.b}`, color:col.c});
+  f.insertBefore(c, f.firstChild);
+  while (f.children.length > 7) f.removeChild(f.lastChild);
+}
+
+// ═══════════════════════════════════════════════════
+//  RIPPLE
+// ═══════════════════════════════════════════════════
+function spawnRipple(el, hi) {
+  if (!el) return;
+  const r = document.createElement('div');
+  r.className = 'ripple ' + (hi === 0 ? 'r1' : 'r2');
+  r.style.left = '50%'; r.style.top = '30%';
+  el.appendChild(r);
+  setTimeout(() => r.remove(), 560);
+}
+
+// ═══════════════════════════════════════════════════
+//  KEYBOARD SHORTCUTS
+// ═══════════════════════════════════════════════════
+const KB = {'a':'C','w':'C#','s':'D','e':'D#','d':'E','f':'F','t':'F#','g':'G','y':'G#','h':'A','u':'A#','j':'B','k':'C','o':'C#','l':'D','p':'D#'};
+const held = new Set();
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase(); if (held.has(k)) return; held.add(k);
+  const n = KB[k]; if (!n) return;
+  const i = Object.keys(KB).indexOf(k);
+  clickNote(n + (i < 12 ? baseOct : baseOct+1), 0);
+});
+document.addEventListener('keyup', e => { held.delete(e.key.toLowerCase()); });
+
+window.addEventListener('resize', () => { buildKb(); });
+
+// ═══════════════════════════════════════════════════
+//  TOAST
+// ═══════════════════════════════════════════════════
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className='toast'; t.textContent=msg;
+  document.getElementById('toasts').appendChild(t);
+  setTimeout(()=>t.remove(), 3400);
+}
+
+// ═══════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════
+buildKb();
+</script>
+</body>
+</html>
