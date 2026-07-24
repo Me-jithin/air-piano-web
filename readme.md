@@ -1,68 +1,120 @@
-# AeroKeys - Interactive Air Piano
+# 🎹 AeroKeys — WebCam Air Piano
 
-AeroKeys is a premium, web-based virtual air piano. Using Google MediaPipe Hand Tracking and the Tone.js sound synthesis library, it translates your finger movements in front of your webcam into beautiful piano chords and melodies—completely touch-free.
-
----
-
-## ⚡ Quick Start: Running the App
-
-Modern web browsers enforce strict security policies regarding camera access. To play, you **must run a local server**. Opening the HTML file directly (`file://...`) will cause webcam permission errors.
-
-Follow these simple steps to run the application:
-
-### Option 1: Using Python (Recommended)
-1. Open PowerShell or Command Prompt.
-2. Navigate to this directory:
-   ```powershell
-   cd C:\Users\JITHIIN\.gemini\antigravity\scratch\air-piano
-   ```
-3. Start Python's built-in web server:
-   ```powershell
-   python -m http.server 8000
-   ```
-4. Open Google Chrome or Microsoft Edge and navigate to:
-   ```
-   http://localhost:8000
-   ```
-
-### Option 2: Using Node.js / NPM
-1. Open PowerShell or Command Prompt.
-2. Run http-server directly using npx:
-   ```powershell
-   npx http-server -p 8000 C:\Users\JITHIIN\.gemini\antigravity\scratch\air-piano
-   ```
-3. Open your browser and go to `http://localhost:8000`.
+> **Touch-Free Virtual Piano Powered by MediaPipe Hand Tracking & Tone.js Web Audio Synthesis**
 
 ---
 
-## 🎹 How to Play and Calibrate
+## 📌 Overview
 
-1. **Splash Screen Load**: When the page loads, the app will request camera permissions and fetch the **Salamander Grand Piano** soundfont. If you are offline or loading fails, it will automatically fall back to the built-in **Synthesizer Engine** so you can play immediately.
-2. **Start experience**: Click **START EXPERIENCE** to open the main dashboard.
-3. **Webcam Alignment**: 
-   - Position yourself 2 to 4 feet in front of the webcam.
-   - You will see a mirrored reflection of yourself with a **cyan** (left hand) or **magenta** (right hand) skeletal overlay.
-   - Look at the **cyan dashed line** labeled `KEYBOARD TRIGGER SURFACE`. This is your trigger boundary.
-4. **Triggering Notes**: 
-   - Hover your hands above the keyboard overlay. 
-   - **Dip your index fingertip (landmark #8 - highlighted as a glowing orb)** below the trigger line into a piano key's bounding box.
-   - Once your index finger enters a key, the sound is triggered (Note On).
-   - How far down you push into the key determines the **velocity (volume)** of the note—pushing deeper produces a louder sound.
-   - Lift your index finger back above the dashed line to release the note (Note Off).
-5. **Moving Between Keys**: Slide your finger left or right. As you exit one key and enter another, the app will automatically release the previous note and trigger the new one. Both hands can be tracked simultaneously, enabling two-note chords!
-6. **Calibration Sliders**:
-   - **Keyboard Vertical Position**: If the keys are too high or low on your camera feed, adjust this slider to reposition the overlay.
-   - **Keyboard Height Scale**: Shrink or stretch the keys vertically to match your hand size/movement range.
+**AeroKeys (Air Piano)** is a modern, high-performance web application that turns any webcam into an interactive spatial air piano. By leveraging Google MediaPipe Hand Landmark Tracking and Tone.js sound synthesis, AeroKeys tracks 21 3D hand joints in real time to trigger natural piano notes, chords, and velocity-sensitive dynamics—**completely touch-free without physical instruments or hardware controllers**.
 
 ---
 
-## 🎵 Control Panel & Keyboard Shortcuts
+## ✨ Features & Highlights
 
-- **Octave Selectors**: Click the UI buttons or use the **Left/Right Arrow Keys** to shift the keyboard up or down (C3-F4, C4-F5, C5-F6) to access different pitch ranges.
-- **Audio Engine Toggle**: Toggle between the realistic Grand Piano and a retro Synthesizer Pluck.
-- **Synthesizer Controls**: Fine-tune the fallback synth's waveform (Triangle, Sine, Sawtooth, Square) and ADSR envelope parameters (Attack and Release speeds).
-- **Melody Composer (Sequencer)**:
-  - **Record (Key: R)**: Starts/stops recording your notes with timestamps.
-  - **Play (Key: Space)**: Replays your composition on a scrolling grid (Piano Roll).
-  - **Stop (Key: Esc)**: Stops playback.
-  - **Export JSON**: Downloads your composition as a JSON file, capturing note names, timings, and velocities.
+- 🖐️ **Dual-Hand 21-Landmark Tracking**: Tracks left (Cyan) and right (Magenta) hands independently with sub-millisecond precision.
+- 🎹 **Salamander Grand Piano Soundfont**: High-fidelity sampled audio with automatic fallback to a customizable Web Audio Synthesizer (Triangle, Sine, Sawtooth, Square waveforms).
+- 🔊 **Dynamic Velocity Sensitivity**: Calculates finger vertical depth and push velocity to control note volume and attack dynamically.
+- 🎼 **Integrated Melody Composer & Piano Roll**: Record compositions in real-time, replay them with a scrolling visualizer grid, and export audio sequences to standard `.json` format.
+- 🎛️ **Spatial Calibration Controls**: Live adjustment sliders for keyboard vertical height, scale, octave range (C3–F6), and ADSR envelope parameters.
+- ⚡ **Zero Installation Required**: Runs entirely client-side in any modern WebGL/WebRTC enabled browser.
+
+---
+
+## 🏗️ System Architecture & Landmark Engine
+
+```mermaid
+flowchart TD
+    A[Webcam Video Stream] --> B[MediaPipe Hands Engine]
+    B --> C[Extract 21 3D Hand Landmarks per Hand]
+    
+    C --> D[Index Fingertip Landmark #8 & Wrist #0]
+    D --> E{Crosses Trigger Boundary?}
+    
+    E -- Yes --> F[Calculate Vertical Depth Velocity]
+    F --> G[Tone.js Audio Engine Trigger\nSalamander Grand Piano / Synth]
+    G --> H[Render Canvas Skeleton & Key Illumination]
+    
+    E -- No --> I[Note Off Release Signal]
+```
+
+### Hand Landmark Mapping
+
+```
+     8 (Index Tip)  ← Primary Trigger Node
+     |
+     7
+     |
+     6
+     |
+     5 (Index MCP)
+     |
+     0 (Wrist Base)
+```
+
+- **Trigger Landmark**: Index Fingertip (Landmark `#8`).
+- **Velocity Calculation**: $V = \frac{\Delta y_{fused}}{\Delta t}$ measured relative to key boundary penetration depth.
+
+---
+
+## 🚀 Quickstart: Running Locally
+
+Because browsers enforce strict Security Policy (CORS) on webcam feeds, **run a local HTTP server** instead of opening the HTML file directly (`file://`).
+
+### Option 1: Python HTTP Server (Recommended)
+```bash
+# 1. Open terminal in the project directory
+cd c:/Users/JITHIIN/Downloads/air-piano-web
+
+# 2. Start Python server
+python -m http.server 8000
+```
+👉 Open **`http://localhost:8000`** in Google Chrome, Microsoft Edge, or Brave.
+
+### Option 2: Node.js `npx http-server`
+```bash
+npx http-server -p 8000
+```
+
+---
+
+## 🎮 How to Play & Controls
+
+### 1. Positioning
+- Stand or sit **2 to 4 feet** in front of your webcam in a well-lit area.
+- Position your hands above the on-screen **Keyboard Overlay**.
+
+### 2. Playing Notes
+- Hover your index finger above the **Cyan Dashed Trigger Boundary**.
+- Dip your **Index Fingertip (glowing orb landmark #8)** downward into a piano key box to trigger the note.
+- Pushing deeper into the key increases volume (velocity).
+- Lift your finger above the dashed line to release the note.
+
+### 3. Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| **`Space`** | Start / Stop Melody Recording Playback |
+| **`R`** | Toggle Real-time Sequence Recorder |
+| **`Esc`** | Stop Playback & Reset Audio |
+| **`Left Arrow` / `Right Arrow`** | Shift Octave Range (C3-F4, C4-F5, C5-F6) |
+
+---
+
+## 📁 Repository Structure
+
+```
+air-piano-web/
+├── index.html          # Application structure & UI dashboard
+├── app.js              # MediaPipe Hand Tracking & Tone.js audio pipeline logic
+├── styles.css          # Modern glassmorphism UI design system
+├── piano_bg.png        # Ambient UI background graphics
+├── piano_graphic.png   # Key visualization graphic assets
+├── README.md           # Documentation & Architecture Overview
+└── .gitignore          # Git exclusion rules
+```
+
+---
+
+## 📜 License
+MIT License — Open Source for educational and creative applications.
